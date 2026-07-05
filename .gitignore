@@ -1,0 +1,16 @@
+.DS_Store
+.venv/
+build/
+dist/
+__pycache__/
+*.pyc
+cache/
+update_debug.log
+.grow_erp_version
+.grow_erp_manifest.json
+GROW_ERP_Windows*.zip
+Office_ERP_Windows*.zip
+출고_스캔.db
+스퀘어원 행사 pos/pos_sales.db
+스퀘어원 행사 pos/pos_login_cache.json
+스퀘어원 행사 pos/cache/

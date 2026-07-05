@@ -1,0 +1,127 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "**/*.py"
+      - "**/*.bat"
+      - "**/*.cmd"
+      - "**/*.ps1"
+      - "**/*.vbs"
+      - "**/*.spec"
+      - "requirements*.txt"
+      - ".github/workflows/build-windows-exe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: Build GROW ERP exe
+        shell: cmd
+        run: |
+          python -m venv .venv
+          ".venv\Scripts\python.exe" -m pip install --upgrade pip
+          ".venv\Scripts\python.exe" -m pip install -r requirements-build.txt
+          ".venv\Scripts\python.exe" -m PyInstaller --clean --noconfirm GROW_ERP.spec
+          xcopy /E /I /Y "dist\GROW_ERP" "."
+
+      - name: Package EXE distribution
+        shell: pwsh
+        run: |
+          $changed = @()
+          if ("${{ github.event_name }}" -eq "push") {
+            $changed = @(git -c core.quotepath=false diff --name-only HEAD~1 HEAD | ForEach-Object { $_.Trim().Trim('"') })
+          }
+
+          $smallUpdateOnly = $false
+          if ($changed.Count -gt 0) {
+            $smallUpdateOnly = $true
+            foreach ($path in $changed) {
+              if ($path -notin @("업데이트_확인.ps1", "START_WINDOWS.cmd", "GROW_ERP_강제업데이트.cmd", "GitHub_업데이트.bat", "GROW_ERP_시작.vbs", ".github/workflows/build-windows-exe.yml")) {
+                $smallUpdateOnly = $false
+                break
+              }
+            }
+          }
+
+          $updateType = if ($smallUpdateOnly) { "script" } else { "exe" }
+          $stage = Join-Path $env:RUNNER_TEMP "GROW_ERP_Windows_EXE"
+          $scriptStage = Join-Path $env:RUNNER_TEMP "GROW_ERP_Update"
+          $tag = "v$(Get-Date -Format 'yyyy.MM.dd').${{ github.run_number }}.${{ github.run_attempt }}"
+          $exeAssetName = "GROW_ERP_Windows_EXE_$tag.zip"
+          $scriptAssetName = "GROW_ERP_Update_$tag.zip"
+          $manifestAssetName = "GROW_ERP_UpdateManifest_$tag.json"
+          $forceUpdaterAssetName = "GROW_ERP_Force_Update_$tag.cmd"
+          $exeZip = Join-Path $env:RUNNER_TEMP $exeAssetName
+          $scriptZip = Join-Path $env:RUNNER_TEMP $scriptAssetName
+          $manifestPath = Join-Path $env:RUNNER_TEMP $manifestAssetName
+          $forceUpdaterPath = Join-Path $env:RUNNER_TEMP $forceUpdaterAssetName
+          "GROW_ERP_RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GROW_ERP_EXE_ASSET_NAME=$exeAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GROW_ERP_SCRIPT_ASSET_NAME=$scriptAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GROW_ERP_MANIFEST_ASSET_NAME=$manifestAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GROW_ERP_FORCE_UPDATER_ASSET_NAME=$forceUpdaterAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem -Path $env:GITHUB_WORKSPACE -Force |
+            Where-Object { $_.Name -notin @(".git", ".github", ".venv", "build", "dist", "__pycache__", "배포") } |
+            Copy-Item -Destination $stage -Recurse -Force
+          Compress-Archive -Path $stage -DestinationPath $exeZip -Force
+
+          New-Item -ItemType Directory -Force -Path $scriptStage | Out-Null
+          foreach ($runtimeFile in @("업데이트_확인.ps1", "START_WINDOWS.cmd", "GROW_ERP_강제업데이트.cmd", "GitHub_업데이트.bat", "GROW_ERP_시작.vbs")) {
+            if (Test-Path $runtimeFile) {
+              Copy-Item -Path $runtimeFile -Destination $scriptStage -Force
+            }
+          }
+          Compress-Archive -Path $scriptStage -DestinationPath $scriptZip -Force
+
+          $manifest = [ordered]@{
+            version = $tag
+            source_commit = "${{ github.sha }}"
+            update_type = $updateType
+            script_zip = $scriptAssetName
+            exe_zip = $exeAssetName
+            force_updater = $forceUpdaterAssetName
+            changed_files = $changed
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Out-File -FilePath $manifestPath -Encoding utf8
+          Copy-Item -Path "GROW_ERP_강제업데이트.cmd" -Destination $forceUpdaterPath -Force
+
+      - name: Publish EXE release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GROW_ERP_RELEASE_TAG
+          $exeZip = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_EXE_ASSET_NAME
+          $scriptZip = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_SCRIPT_ASSET_NAME
+          $manifest = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_MANIFEST_ASSET_NAME
+          $forceUpdater = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_FORCE_UPDATER_ASSET_NAME
+          gh release create $tag $exeZip $scriptZip $manifest $forceUpdater `
+            --repo "${{ github.repository }}" `
+            --title "GROW ERP Windows $tag" `
+            --notes "자동 빌드 버전: $tag`n소스 커밋: ${{ github.sha }}" `
+            --latest
