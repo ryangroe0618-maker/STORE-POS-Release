@@ -8,6 +8,12 @@ def runtime_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def data_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return runtime_root()
+
+
 PRODUCT_INFO_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
     "2PACX-1vTw5vRa1eOkJkyOKPS-gz2rAqC4CcRqAO-qTGFh-wzQcP_p1c8SSB4V4CwqoLyOe1hZibDRsDEceomG/"
@@ -54,4 +60,4 @@ DOWNLOAD_TIMEOUT = (5, 30)
 DOWNLOAD_RETRIES = 3
 UPLOAD_TIMEOUT = (10, 60)
 UPLOAD_RETRIES = 3
-DATABASE_PATH = runtime_root() / "출고_스캔.db"
+DATABASE_PATH = data_root() / "출고_스캔.db"

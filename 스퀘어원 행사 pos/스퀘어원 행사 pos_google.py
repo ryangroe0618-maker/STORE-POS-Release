@@ -44,7 +44,13 @@ def runtime_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-APP_DIR = runtime_root() / "스퀘어원 행사 pos"
+def data_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return runtime_root()
+
+
+APP_DIR = data_root() / "스퀘어원 행사 pos"
 CACHE_DIR = APP_DIR / "cache"
 PRODUCT_INFO_CACHE = CACHE_DIR / "product_info.csv"
 NORTH_FACE_DISCOUNT_RATE_CACHE = CACHE_DIR / "north_face_discount_rate_v2.csv"

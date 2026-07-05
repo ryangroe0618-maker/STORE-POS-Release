@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .dialogs import StatCard
+from .config import data_root
 from .models import OutboundItem, ProductInfo
 from .repository import ShipmentRepository
 from .scan_tab import ScanTab
@@ -78,7 +79,7 @@ class ShippingScanWindow(QMainWindow):
         self.app_dir = runtime_root()
         self.squareone_pos_process: QProcess | None = None
         self.shipment_history_window = None
-        self.closeout_flag_path = self.app_dir / "pos_closeout_done.flag"
+        self.closeout_flag_path = data_root() / "pos_closeout_done.flag"
         self.closing_from_pos_closeout = False
 
         self.setWindowTitle("GROW ERP - 출고 스캔")

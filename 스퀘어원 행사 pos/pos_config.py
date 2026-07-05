@@ -12,14 +12,22 @@ def runtime_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def data_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return runtime_root()
+
+
 APP_DIR = runtime_root() / "스퀘어원 행사 pos"
+DATA_DIR = data_root() / "스퀘어원 행사 pos"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 POS_GOOGLE_PATH = APP_DIR / "스퀘어원 행사 pos_google.py"
 
-SALES_DB_PATH = APP_DIR / "pos_sales.db"
-SHIPPING_SCAN_DB_PATH = APP_DIR.parent / "출고_스캔.db"
-SHIPPING_SCAN_CLOSE_FLAG = APP_DIR.parent / "pos_closeout_done.flag"
-POS_PID_PATH = APP_DIR / "squareone_pos.pid"
-POS_LOGIN_CACHE_PATH = APP_DIR / "pos_login_cache.json"
+SALES_DB_PATH = DATA_DIR / "pos_sales.db"
+SHIPPING_SCAN_DB_PATH = data_root() / "출고_스캔.db"
+SHIPPING_SCAN_CLOSE_FLAG = data_root() / "pos_closeout_done.flag"
+POS_PID_PATH = DATA_DIR / "squareone_pos.pid"
+POS_LOGIN_CACHE_PATH = DATA_DIR / "pos_login_cache.json"
 
 APP_NAME = "GROW 스퀘어원 행사 POS"
 
