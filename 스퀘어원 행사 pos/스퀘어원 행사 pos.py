@@ -1520,6 +1520,20 @@ class PosWindow(QMainWindow):
         QApplication.processEvents()
         return progress
 
+    def _show_refresh_progress(self, text: str):
+        progress = QProgressDialog(text, None, 0, 0, self)
+        progress.setWindowTitle("새로고침 진행 중")
+        progress.setCancelButton(None)
+        progress.setWindowModality(Qt.WindowModality.ApplicationModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.show()
+        progress.raise_()
+        progress.activateWindow()
+        QApplication.processEvents()
+        return progress
+
     def _refresh_pos_data_for_closing(self, progress=None):
         mark_refresh_on_next_start()
         if progress is not None:
@@ -1534,7 +1548,14 @@ class PosWindow(QMainWindow):
 
     def _manual_refresh_pos_data(self):
         self.refresh_data_button.setEnabled(False)
-        progress = self._progress_dialog("제품/할인율/현재고 정보를 새로고침 중입니다...")
+        self.product_status_label.setText("새로고침을 시작했습니다...")
+        progress = self._show_refresh_progress(
+            "제품/할인율/현재고 정보를 새로고침 중입니다..."
+        )
+        QTimer.singleShot(0, lambda: self._run_manual_refresh_pos_data(progress))
+
+    def _run_manual_refresh_pos_data(self, progress):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             product_count, stock_count = self._refresh_pos_data_for_closing(progress)
             progress.setLabelText("결제 내역 시트를 새로고침 중입니다...")
@@ -1563,6 +1584,7 @@ class PosWindow(QMainWindow):
             self.product_status_label.setText(f"새로고침 실패: {exc}")
         finally:
             progress.close()
+            QApplication.restoreOverrideCursor()
             self.refresh_data_button.setEnabled(True)
             self._focus_scan_input()
 

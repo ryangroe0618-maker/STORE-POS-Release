@@ -45,18 +45,22 @@ PAYMENT_COLUMN_INDEX = {
     "qty": 11,
     "normal_price": 12,
     "discount_rate": 13,
-    "price": 14,
-    "total": 15,
-    "card": 16,
-    "cash": 17,
-    "unpunched": 18,
-    "transfer": 19,
-    "grow": 20,
-    "prepunched": 21,
-    "change": 22,
-    "note": 23,
-    "status": 24,
+    "discount_amount": 14,
+    "price": 15,
+    "total": 16,
+    "card": 17,
+    "cash": 18,
+    "unpunched": 19,
+    "transfer": 20,
+    "grow": 21,
+    "prepunched": 22,
+    "change": 23,
+    "note": 24,
+    "status": 25,
 }
+PAYMENT_COLUMN_COUNT = max(PAYMENT_COLUMN_INDEX.values()) + 1
+LEGACY_PAYMENT_COLUMN_COUNT = PAYMENT_COLUMN_COUNT - 1
+DISCOUNT_AMOUNT_COLUMN_INDEX = PAYMENT_COLUMN_INDEX["discount_amount"]
 
 
 def fetch_remote_payment_rows(url: str) -> list[list[str]]:
@@ -70,9 +74,27 @@ def fetch_remote_payment_rows(url: str) -> list[list[str]]:
     response.raise_for_status()
     response.encoding = "utf-8-sig"
     parsed_rows = list(csv.reader(response.text.splitlines()))
+    legacy_columns = False
     if parsed_rows and parsed_rows[0][:2] == ["매장명", "날짜"]:
+        header = [str(cell).strip() for cell in parsed_rows[0]]
+        legacy_columns = "할인 금액" not in header
         parsed_rows = parsed_rows[1:]
-    return [row for row in parsed_rows if any(str(cell).strip() for cell in row)]
+    return [
+        _normalize_payment_row(row, legacy_columns=legacy_columns)
+        for row in parsed_rows
+        if any(str(cell).strip() for cell in row)
+    ]
+
+
+def _normalize_payment_row(row: list[str], *, legacy_columns: bool = False) -> list[str]:
+    values = list(row)
+    if legacy_columns or len(values) <= LEGACY_PAYMENT_COLUMN_COUNT:
+        values = [
+            *values[:DISCOUNT_AMOUNT_COLUMN_INDEX],
+            "",
+            *values[DISCOUNT_AMOUNT_COLUMN_INDEX:],
+        ]
+    return [*values, *[""] * max(PAYMENT_COLUMN_COUNT - len(values), 0)]
 
 
 class SalesHistoryWindow(QDialog):
@@ -406,7 +428,7 @@ class SalesHistoryWindow(QDialog):
         receipt_filter = self.receipt_filter_input.text().strip()
         grouped = {}
         for row in rows:
-            padded = [*row, *[""] * 25]
+            padded = _normalize_payment_row(row)
             store = padded[PAYMENT_COLUMN_INDEX["store"]].strip()
             date_text = self._normalize_date_filter(padded[PAYMENT_COLUMN_INDEX["date"]])
             pos_text = padded[PAYMENT_COLUMN_INDEX["pos"]].strip()
@@ -580,7 +602,10 @@ class SalesHistoryWindow(QDialog):
             for row in rows
         )
         paid_total = self._remote_payment_total(rows)
-        change_amount = self._parse_money(rows[0][PAYMENT_COLUMN_INDEX["change"]])
+        change_amount = sum(
+            self._parse_money(row[PAYMENT_COLUMN_INDEX["change"]])
+            for row in rows
+        )
         self.sale_detail_label.setText(
             f"영수증 #{sale['receipt']}  |  {sale['date']} {sale['time']}  |  "
             f"POS {sale['pos']}  |  소계 {money(subtotal)} / "
@@ -709,7 +734,6 @@ class SalesHistoryWindow(QDialog):
     def _remote_payments(self, rows):
         if not rows:
             return []
-        first_row = rows[0]
         payment_columns = [
             ("카드", "card"),
             ("현금", "cash"),
@@ -720,7 +744,10 @@ class SalesHistoryWindow(QDialog):
         ]
         payments = []
         for method, key in payment_columns:
-            amount = self._parse_money(first_row[PAYMENT_COLUMN_INDEX[key]])
+            amount = sum(
+                self._parse_money(row[PAYMENT_COLUMN_INDEX[key]])
+                for row in rows
+            )
             if amount:
                 payments.append((method, amount))
         return payments

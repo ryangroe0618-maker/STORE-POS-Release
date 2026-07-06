@@ -110,7 +110,7 @@ def main() -> None:
 
     try:
         pos_module = _load_pos_module()
-        accounts = pos_module.load_store_accounts(force_refresh=False)
+        accounts = pos_module.load_store_accounts(force_refresh=True)
     except Exception as exc:
         QMessageBox.critical(None, "로그인 정보 로딩 실패", f"매장 정보 시트를 가져오지 못했습니다.\n\n{exc}")
         raise SystemExit(1) from exc
