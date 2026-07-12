@@ -17,8 +17,8 @@ def _runtime_app_dir() -> Path:
 
 APP_DIR = _runtime_app_dir()
 PROJECT_ROOT = APP_DIR
-POS_DIR = APP_DIR / "스퀘어원 행사 pos"
-POS_SCRIPT = POS_DIR / "스퀘어원 행사 pos.py"
+POS_DIR = APP_DIR / "pos"
+POS_SCRIPT = POS_DIR / "pos.py"
 SCAN_SCRIPT = APP_DIR / "출고 스캔.py"
 
 
@@ -45,7 +45,7 @@ def _use_project_python() -> None:
 
 def _load_pos_module():
     sys.path.insert(0, str(POS_DIR))
-    spec = importlib.util.spec_from_file_location("squareone_event_pos", POS_SCRIPT)
+    spec = importlib.util.spec_from_file_location("grow_pos", POS_SCRIPT)
     if spec is None or spec.loader is None:
         raise ImportError(f"POS 파일을 찾을 수 없습니다: {POS_SCRIPT}")
     module = importlib.util.module_from_spec(spec)
@@ -63,6 +63,7 @@ def _scan_product_index_from_pos_data(pos_product_index, scan_product_cls):
             color=product.color,
             size=product.size,
             price=product.price,
+            code=getattr(product, "code", ""),
         )
         for barcode, product in pos_product_index.items()
     }
@@ -70,19 +71,25 @@ def _scan_product_index_from_pos_data(pos_product_index, scan_product_cls):
 
 def _load_startup_data(pos_module, scan_product_cls, session):
     if hasattr(pos_module, "load_startup_pos_resources"):
-        pos_product_index, pos_stock_index, _payment_history_rows = (
+        pos_product_index, pos_stock_index, pos_purchase_stock_index, _payment_history_rows = (
             pos_module.load_startup_pos_resources(session, force_refresh=False)
         )
     else:
-        pos_product_index, pos_stock_index = pos_module.load_pos_data(
+        loaded_pos_data = pos_module.load_pos_data(
             force_refresh=False,
             stock_url=session.current_stock_url,
+            store_name=session.store_name,
         )
+        if len(loaded_pos_data) >= 3:
+            pos_product_index, pos_stock_index, pos_purchase_stock_index = loaded_pos_data[:3]
+        else:
+            pos_product_index, pos_stock_index = loaded_pos_data
+            pos_purchase_stock_index = {}
     scan_product_index = _scan_product_index_from_pos_data(
         pos_product_index,
         scan_product_cls,
     )
-    return (pos_product_index, pos_stock_index), scan_product_index
+    return (pos_product_index, pos_stock_index, pos_purchase_stock_index), scan_product_index
 
 
 def _show_window(window) -> None:
@@ -128,7 +135,10 @@ def main() -> None:
     progress.setWindowTitle("실행 준비 중")
     progress.setCancelButton(None)
     progress.setMinimumDuration(0)
-    progress.setLabelText("매장 로그인 확인 완료. POS 제품/할인율/현재고 정보를 가져오는 중입니다...")
+    progress.setLabelText(
+        f"{session.store_name} {session.pos_label} 로그인 확인 완료. "
+        "제품/할인율/매장 현재고 정보를 가져오는 중입니다..."
+    )
     progress.show()
     QApplication.processEvents()
 
@@ -154,8 +164,14 @@ def main() -> None:
             return
         if not pos_module._register_single_instance():
             return
-        product_index, stock_index = state["pos_data"]
-        state["pos_window"] = pos_module.PosWindow(product_index, stock_index, session, accounts)
+        product_index, stock_index, purchase_stock_index = state["pos_data"]
+        state["pos_window"] = pos_module.PosWindow(
+            product_index,
+            stock_index,
+            purchase_stock_index,
+            session,
+            accounts,
+        )
         _show_window(state["pos_window"])
 
     def finish_startup() -> None:
@@ -163,8 +179,8 @@ def main() -> None:
         if future is None or not future.done():
             messages = [
                 "제품 정보 시트를 새로 가져오는 중입니다...",
-                "노스페이스 할인율 시트를 새로 가져오는 중입니다...",
-                "스퀘어원 현재고 시트를 새로 가져오는 중입니다...",
+                "매장 할인율 시트를 새로 가져오는 중입니다...",
+                f"{session.store_name} 현재고 시트를 새로 가져오는 중입니다...",
             ]
             state["loading_tick"] += 1
             progress.setLabelText(messages[(state["loading_tick"] // 8) % len(messages)])
@@ -212,8 +228,14 @@ def main() -> None:
         if not pos_module._register_single_instance():
             app.quit()
             return
-        pos_product_index, pos_stock_index = pos_data
-        state["pos_window"] = pos_module.PosWindow(pos_product_index, pos_stock_index, session, accounts)
+        pos_product_index, pos_stock_index, pos_purchase_stock_index = pos_data
+        state["pos_window"] = pos_module.PosWindow(
+            pos_product_index,
+            pos_stock_index,
+            pos_purchase_stock_index,
+            session,
+            accounts,
+        )
         _show_window(state["pos_window"])
         app.setQuitOnLastWindowClosed(True)
 

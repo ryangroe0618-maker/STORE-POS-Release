@@ -17,11 +17,10 @@ datas = [
     ("START_WINDOWS.cmd", "."),
     ("업데이트_확인.ps1", "."),
     ("GROW_ERP_강제업데이트.cmd", "."),
-    ("GitHub_업데이트.bat", "."),
     ("GROW_ERP_시작.vbs", "."),
 ]
 
-pos_dir = Path("스퀘어원 행사 pos")
+pos_dir = Path("pos")
 for path in pos_dir.rglob("*"):
     if not path.is_file():
         continue
