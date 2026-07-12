@@ -10,6 +10,7 @@ class ProductInfo:
     color: str
     size: str
     price: int
+    code: str = ""
 
 
 @dataclass(frozen=True)
