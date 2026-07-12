@@ -71,15 +71,19 @@ jobs:
           $scriptStage = Join-Path $env:RUNNER_TEMP "GROW_ERP_Update"
           $tag = "v$(Get-Date -Format 'yyyy.MM.dd').${{ github.run_number }}.${{ github.run_attempt }}"
           $exeAssetName = "GROW_ERP_Windows_EXE_$tag.zip"
+          # 기존 설치본은 이 고정 파일명을 조회하므로 버전형 자산과 함께 유지한다.
+          $compatAssetName = "GROW_ERP_Windows.zip"
           $scriptAssetName = "GROW_ERP_Update_$tag.zip"
           $manifestAssetName = "GROW_ERP_UpdateManifest_$tag.json"
           $forceUpdaterAssetName = "GROW_ERP_Force_Update_$tag.cmd"
           $exeZip = Join-Path $env:RUNNER_TEMP $exeAssetName
+          $compatZip = Join-Path $env:RUNNER_TEMP $compatAssetName
           $scriptZip = Join-Path $env:RUNNER_TEMP $scriptAssetName
           $manifestPath = Join-Path $env:RUNNER_TEMP $manifestAssetName
           $forceUpdaterPath = Join-Path $env:RUNNER_TEMP $forceUpdaterAssetName
           "GROW_ERP_RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GROW_ERP_EXE_ASSET_NAME=$exeAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GROW_ERP_COMPAT_ASSET_NAME=$compatAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GROW_ERP_SCRIPT_ASSET_NAME=$scriptAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GROW_ERP_MANIFEST_ASSET_NAME=$manifestAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GROW_ERP_FORCE_UPDATER_ASSET_NAME=$forceUpdaterAssetName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -89,6 +93,7 @@ jobs:
             Where-Object { $_.Name -notin @(".git", ".github", ".venv", "build", "dist", "__pycache__", "배포") } |
             Copy-Item -Destination $stage -Recurse -Force
           Compress-Archive -Path $stage -DestinationPath $exeZip -Force
+          Copy-Item -Path $exeZip -Destination $compatZip -Force
 
           New-Item -ItemType Directory -Force -Path $scriptStage | Out-Null
           foreach ($runtimeFile in @("업데이트_확인.ps1", "START_WINDOWS.cmd", "GROW_ERP_강제업데이트.cmd", "GitHub_업데이트.bat", "GROW_ERP_시작.vbs")) {
@@ -117,10 +122,11 @@ jobs:
         run: |
           $tag = $env:GROW_ERP_RELEASE_TAG
           $exeZip = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_EXE_ASSET_NAME
+          $compatZip = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_COMPAT_ASSET_NAME
           $scriptZip = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_SCRIPT_ASSET_NAME
           $manifest = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_MANIFEST_ASSET_NAME
           $forceUpdater = Join-Path $env:RUNNER_TEMP $env:GROW_ERP_FORCE_UPDATER_ASSET_NAME
-          gh release create $tag $exeZip $scriptZip $manifest $forceUpdater `
+          gh release create $tag $exeZip $compatZip $scriptZip $manifest $forceUpdater `
             --repo "${{ github.repository }}" `
             --title "GROW ERP Windows $tag" `
             --notes "자동 빌드 버전: $tag`n소스 커밋: ${{ github.sha }}" `
