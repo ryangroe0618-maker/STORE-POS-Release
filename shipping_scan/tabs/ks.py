@@ -41,13 +41,16 @@ class KSScanTab(ScanTab):
     def __init__(self, *args, **kwargs):
         self.current_order_number = ""
         super().__init__(*args, **kwargs)
-        self.scan_layout.setContentsMargins(20, 18, 20, 18)
+        self.scan_layout.setContentsMargins(18, 16, 18, 16)
         self.scan_layout.setSpacing(8)
-        self.current_box.layout().setContentsMargins(15, 11, 15, 11)
-        self.current_box.layout().setSpacing(3)
-        self.current_box.setMinimumHeight(84)
-        self.last_product_box.layout().setContentsMargins(15, 11, 15, 11)
-        self.last_product_box.layout().setSpacing(3)
+        self.current_box.layout().setContentsMargins(14, 10, 14, 10)
+        self.current_box.layout().setSpacing(4)
+        self.current_box.setMinimumHeight(78)
+        self.last_product_box.layout().setContentsMargins(14, 10, 14, 10)
+        self.last_product_box.layout().setSpacing(4)
+        self.last_product_box.setMinimumHeight(78)
+        self.last_product_name.setStyleSheet("font-size: 13px; line-height: 16px;")
+        self.last_product_detail.setStyleSheet("font-size: 11px; line-height: 14px;")
 
     def build_extra_scan_fields(self, scan_layout):
         order_label = QLabel("주문번호")
@@ -120,15 +123,19 @@ class KSScanTab(ScanTab):
             )
             planned_counts[key] += item.planned_qty
 
-        registered_counts = self.repository.product_order_counts_for_day(
-            self.tab_name,
-            date.today(),
-            exclude_shipment_id=(
-                self.current_shipment.shipment_id
-                if self.current_shipment
-                else None
-            ),
+        exclude_shipment_id = (
+            self.current_shipment.shipment_id
+            if self.current_shipment
+            else None
         )
+        registered_counts = self._outbound_progress_cache.get(exclude_shipment_id)
+        if registered_counts is None:
+            registered_counts = self.repository.product_order_counts_for_day(
+                self.tab_name,
+                date.today(),
+                exclude_shipment_id=exclude_shipment_id,
+            )
+            self._outbound_progress_cache[exclude_shipment_id] = registered_counts
         return {
             key: max(
                 planned_qty
@@ -326,10 +333,13 @@ class KSScanTab(ScanTab):
             self,
             "product_table",
         ):
-            self.adjust_outbound_columns()
+            self.adjust_outbound_columns(force=True)
 
-    def adjust_outbound_columns(self):
+    def adjust_outbound_columns(self, force=False):
+        if not force and not self._outbound_columns_need_fit:
+            return
         self._fit_ks_outbound_columns()
+        self._outbound_columns_need_fit = False
 
     def _fit_ks_outbound_columns(self):
         self._fit_outbound_columns()

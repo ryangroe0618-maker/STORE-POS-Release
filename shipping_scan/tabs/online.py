@@ -13,7 +13,6 @@ class OnlineScanTab(ScanTab):
 
     PRODUCT_HEADERS = [
         "순번",
-        "운송장",
         "품번",
         "사이즈",
         "수량",
@@ -77,23 +76,15 @@ class OnlineScanTab(ScanTab):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.product_table.setColumnWidth(0, 62)
-        self.product_table.setColumnWidth(2, 130)
-        self.product_table.setColumnWidth(3, 105)
-        self.product_table.setColumnWidth(4, 70)
-        self.product_table.setColumnWidth(5, 90)
+        self.product_table.setColumnWidth(2, 105)
+        self.product_table.setColumnWidth(3, 70)
+        self.product_table.setColumnWidth(4, 90)
 
     def product_row_values(self, row, scanned):
         product = scanned.product
-        tracking_number = (
-            self.current_shipment.tracking_number
-            if self.current_shipment
-            else ""
-        )
         return [
             str(row + 1),
-            tracking_number,
             product.item_no,
             product.size,
             "1",

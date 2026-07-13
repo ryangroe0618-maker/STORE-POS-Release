@@ -309,6 +309,10 @@ class ShipmentDetailDialog(QDialog):
         )
         self.product_table = QTableWidget(0, len(headers))
         self.product_table.setObjectName("dataTable")
+        self.product_table.setStyleSheet(
+            "QTableWidget { outline: 0; } "
+            "QTableWidget::item:focus { outline: none; border: none; }"
+        )
         self.product_table.setHorizontalHeaderLabels(headers)
         self.product_table.verticalHeader().setVisible(False)
         header = self.product_table.horizontalHeader()

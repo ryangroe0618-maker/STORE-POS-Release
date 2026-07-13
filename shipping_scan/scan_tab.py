@@ -91,6 +91,8 @@ class ScanTab(QWidget):
         super().__init__()
         self.tab_name = tab_name
         self.product_index = product_index
+        self.product_code_index = self._build_product_code_index()
+        self._last_product_lookup_error = ""
         self.repository = repository
         self.target_store = target_store
         self.upload_web_app_url = upload_web_app_url or self.UPLOAD_WEB_APP_URL
@@ -112,6 +114,11 @@ class ScanTab(QWidget):
         self.outbound_item_map: dict[tuple[str, str], list[OutboundItem]] = {}
         self._rebuild_outbound_item_map()
         self._load_persisted_outbound_cancellations()
+        self._outbound_progress_cache: dict[
+            int | None,
+            dict[tuple[str, str, str], int],
+        ] = {}
+        self._outbound_columns_need_fit = True
         self.visible_outbound_items: list[OutboundItem] = []
         self.visible_outbound_rows: list[tuple[OutboundItem, int, int]] = []
         self._updating_product_table = False
@@ -119,6 +126,7 @@ class ScanTab(QWidget):
         self.saved_shipments: list[Shipment] = []
         self.visible_history_shipments: list[Shipment] = []
         self.visible_history_entries: list[tuple[str, object]] = []
+        self._skip_history_refresh_once = False
 
         self._build_ui()
         self._reload_saved_shipments()
@@ -133,6 +141,15 @@ class ScanTab(QWidget):
             )
             grouped.setdefault(key, []).append(item)
         self.outbound_item_map = grouped
+
+    def _build_product_code_index(self) -> dict[str, list[ProductInfo]]:
+        grouped: dict[str, list[ProductInfo]] = {}
+        for product in self.product_index.values():
+            code = normalize_match_text(getattr(product, "code", ""))
+            if not code:
+                continue
+            grouped.setdefault(code, []).append(product)
+        return grouped
 
     def _load_persisted_outbound_cancellations(self) -> None:
         self.cancelled_outbound_notes.clear()
@@ -210,10 +227,10 @@ class ScanTab(QWidget):
 
         self.current_box = QFrame()
         self.current_box.setObjectName("currentBox")
-        self.current_box.setMinimumHeight(76)
+        self.current_box.setMinimumHeight(82)
         current_layout = QVBoxLayout(self.current_box)
-        current_layout.setContentsMargins(14, 12, 14, 12)
-        current_layout.setSpacing(4)
+        current_layout.setContentsMargins(14, 11, 14, 11)
+        current_layout.setSpacing(5)
         current_title = QLabel("현재 작업")
         current_title.setObjectName("smallLabel")
         self.current_tracking_label = QLabel("운송장 대기 중")
@@ -229,10 +246,10 @@ class ScanTab(QWidget):
 
         self.last_product_box = QFrame()
         self.last_product_box.setObjectName("productPreview")
-        self.last_product_box.setMinimumHeight(76)
+        self.last_product_box.setMinimumHeight(82)
         last_layout = QVBoxLayout(self.last_product_box)
-        last_layout.setContentsMargins(14, 12, 14, 12)
-        last_layout.setSpacing(4)
+        last_layout.setContentsMargins(14, 11, 14, 11)
+        last_layout.setSpacing(5)
         last_title = QLabel("마지막 스캔 제품")
         last_title.setObjectName("smallLabel")
         self.last_product_name = QLabel("아직 스캔된 제품이 없습니다.")
@@ -250,7 +267,13 @@ class ScanTab(QWidget):
         self.finish_button.setObjectName("primaryButton")
         self.finish_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.finish_button.clicked.connect(self._finish_shipment)
-        scan_layout.addWidget(self.finish_button)
+        finish_button_wrap = QFrame()
+        finish_button_wrap.setObjectName("finishButtonWrap")
+        finish_button_layout = QVBoxLayout(finish_button_wrap)
+        finish_button_layout.setContentsMargins(0, 14, 0, 0)
+        finish_button_layout.setSpacing(0)
+        finish_button_layout.addWidget(self.finish_button)
+        scan_layout.addWidget(finish_button_wrap)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(10)
@@ -325,6 +348,10 @@ class ScanTab(QWidget):
         )
         self.product_table = QTableWidget(0, len(table_headers))
         self.product_table.setObjectName("dataTable")
+        self.product_table.setStyleSheet(
+            "QTableWidget { outline: 0; } "
+            "QTableWidget::item:focus { outline: none; border: none; }"
+        )
         self.product_table.setHorizontalHeaderLabels(table_headers)
         self.product_table.verticalHeader().setVisible(False)
         self.product_table.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -426,6 +453,10 @@ class ScanTab(QWidget):
         history_headers = self.history_headers()
         self.history_table = QTableWidget(0, len(history_headers))
         self.history_table.setObjectName("historyTable")
+        self.history_table.setStyleSheet(
+            "QTableWidget { outline: 0; } "
+            "QTableWidget::item:focus { outline: none; border: none; }"
+        )
         self.history_table.setHorizontalHeaderLabels(history_headers)
         self.history_table.verticalHeader().setVisible(False)
         self.history_table.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -584,10 +615,13 @@ class ScanTab(QWidget):
             self,
             "product_table",
         ):
-            self.adjust_outbound_columns()
+            self.adjust_outbound_columns(force=True)
 
-    def adjust_outbound_columns(self) -> None:
+    def adjust_outbound_columns(self, force: bool = False) -> None:
+        if not force and not self._outbound_columns_need_fit:
+            return
         self._fit_outbound_columns()
+        self._outbound_columns_need_fit = False
 
     def _fit_outbound_columns(self) -> None:
         if self.product_table.columnCount() != len(self.OUTBOUND_HEADERS):
@@ -609,6 +643,10 @@ class ScanTab(QWidget):
             self.product_table.setColumnWidth(
                 column,
                 max(current_width + 12, minimum_widths.get(header, 64)),
+            )
+            self.product_table.horizontalHeader().setSectionResizeMode(
+                column,
+                QHeaderView.ResizeMode.Interactive,
             )
 
     def configure_product_header(self, header: QHeaderView) -> None:
@@ -844,6 +882,8 @@ class ScanTab(QWidget):
             outbound_items = self.parse_outbound_csv(csv_text)
             self.outbound_items = outbound_items
             self._apply_grow_outbound_store_codes()
+            self._outbound_progress_cache.clear()
+            self._outbound_columns_need_fit = True
             progress.setLabelText(
                 f"{self.tab_name} 출고 리스트를 화면에 반영하고 있습니다."
             )
@@ -926,29 +966,123 @@ class ScanTab(QWidget):
         self.focus_after_shipment_start()
 
     def _scan_product(self) -> None:
-        barcode = normalize_barcode(self.product_input.text())
+        raw_text = self.product_input.text()
+        barcodes = self._extract_product_barcodes(raw_text)
         self.product_input.clear()
 
+        if len(barcodes) > 1:
+            self._scan_multiple_products(barcodes)
+            return
+
+        barcode = barcodes[0] if barcodes else ""
+        self._scan_single_product(barcode)
+
+    def _extract_product_barcodes(self, text: str) -> list[str]:
+        parts = [
+            normalize_barcode(part)
+            for part in str(text or "").replace("\r", "\n").replace("\t", "\n").split()
+        ]
+        parts = [part for part in parts if part]
+        if len(parts) > 1:
+            return parts
+
+        barcode = normalize_barcode(text)
+        if not barcode:
+            return []
+        if barcode in self.product_index:
+            return [barcode]
+
+        compact_parts = self._split_compact_product_barcodes(barcode)
+        if len(compact_parts) > 1:
+            return compact_parts
+        return [barcode]
+
+    def _split_compact_product_barcodes(self, text: str) -> list[str]:
+        if not text.isdigit():
+            return []
+
+        barcode_lengths = sorted(
+            {
+                len(barcode)
+                for barcode in self.product_index
+                if barcode and barcode.isdigit()
+            },
+            reverse=True,
+        )
+        if not barcode_lengths:
+            return []
+
+        result = []
+        index = 0
+        while index < len(text):
+            matched = ""
+            for length in barcode_lengths:
+                candidate = text[index : index + length]
+                if len(candidate) == length and candidate in self.product_index:
+                    matched = candidate
+                    break
+            if not matched:
+                return []
+            result.append(matched)
+            index += len(matched)
+        return result
+
+    def _scan_multiple_products(self, barcodes: list[str]) -> None:
+        scanned_count = 0
+        last_match_key = None
+        for barcode in barcodes:
+            ok, match_key = self._scan_single_product(
+                barcode,
+                refresh=False,
+                announce=False,
+            )
+            if not ok:
+                break
+            scanned_count += 1
+            last_match_key = match_key
+
+        if scanned_count <= 0:
+            return
+
+        self._status(f"바코드 {scanned_count:,}개를 한번에 반영했습니다.")
+        self._skip_history_refresh_once = True
+        self._refresh_screen()
+        if last_match_key is not None:
+            self._focus_outbound_row(last_match_key)
+        self.focus_after_product_scan()
+
+    def _scan_single_product(
+        self,
+        barcode: str,
+        refresh: bool = True,
+        announce: bool = True,
+    ) -> tuple[bool, tuple[str, str, str] | None]:
         if not self.current_shipment:
             self._scan_error("먼저 운송장 번호를 스캔해 주세요.")
             self.tracking_input.setFocus()
-            return
+            return False, None
         if not barcode:
             self._scan_error("제품 바코드를 입력해 주세요.")
             self.product_input.setFocus()
-            return
+            return False, None
 
-        product = self.product_index.get(barcode)
+        self._last_product_lookup_error = ""
+        product = self._product_for_scan_input(barcode)
         if product is None:
-            self._scan_error(f"제품 정보에 없는 바코드입니다.\n{barcode}")
+            message = (
+                self._last_product_lookup_error
+                or f"제품 정보에 없는 바코드입니다.\n{barcode}"
+            )
+            self._scan_error(message)
             self.last_product_name.setText("미등록 바코드")
             self.last_product_detail.setText(barcode)
             self.product_input.setFocus()
-            return
+            return False, None
 
         if not self.validate_product_for_scan(product):
-            return
+            return False, None
 
+        outbound_match_key = None
         if self.outbound_items is not None:
             outbound_item = self._next_outbound_item_for_product(product)
             if outbound_item is None:
@@ -969,10 +1103,11 @@ class ScanTab(QWidget):
                     "color: #B42318; font-weight: 800;"
                 )
                 self.product_input.setFocus()
-                return
+                return False, None
 
             finalized_counts, current_counts = self._outbound_progress_counts()
             match_key = self._outbound_match_key(outbound_item)
+            outbound_match_key = match_key
             finalized_qty = finalized_counts.get(match_key, 0)
             remaining_qty = max(
                 outbound_item.planned_qty - finalized_qty,
@@ -988,14 +1123,14 @@ class ScanTab(QWidget):
                     f"{product.item_no} / {product.size}"
                 )
                 self.product_input.setFocus()
-                return
+                return False, None
             if scanned_qty >= remaining_qty:
                 self._scan_error(
                     f"남은 출고 수량을 모두 스캔한 제품입니다: "
                     f"{product.item_no} / {product.size}"
                 )
                 self.product_input.setFocus()
-                return
+                return False, None
 
         if self.outbound_items is not None:
             self.current_shipment.products.append(
@@ -1005,13 +1140,38 @@ class ScanTab(QWidget):
             self.current_shipment.products.append(
                 self.create_scanned_product(product)
             )
-        self._status(
-            f"{product.name or product.item_no} / {product.size} 스캔 완료"
-        )
-        self._refresh_screen()
+        if announce:
+            self._status(
+                f"{product.name or product.item_no} / {product.size} 스캔 완료"
+            )
+        if refresh:
+            self._skip_history_refresh_once = True
+            self._refresh_screen()
+            if outbound_match_key is not None:
+                self._focus_outbound_row(outbound_match_key)
+            self.focus_after_product_scan()
+        return True, outbound_match_key
+
+    def _product_for_scan_input(self, value: str) -> ProductInfo | None:
+        barcode = normalize_barcode(value)
+        product = self.product_index.get(barcode)
+        if product is not None:
+            return product
+
+        candidates = self.product_code_index.get(normalize_match_text(value), [])
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
         if self.outbound_items is not None:
-            self._focus_outbound_row(self._outbound_match_key(outbound_item))
-        self.focus_after_product_scan()
+            for candidate in candidates:
+                if self._next_outbound_item_for_product(candidate) is not None:
+                    return candidate
+        self._last_product_lookup_error = (
+            "입력한 코드에 해당하는 상품이 여러 개입니다.\n"
+            "제품 바코드로 스캔해 주세요."
+        )
+        return None
 
     def _next_outbound_item_for_product(
         self,
@@ -1043,15 +1203,19 @@ class ScanTab(QWidget):
         dict[tuple[str, str, str], int],
         dict[tuple[str, str, str], int],
     ]:
-        finalized_counts = self.repository.product_order_counts_for_day(
-            self.tab_name,
-            date.today(),
-            exclude_shipment_id=(
-                self.current_shipment.shipment_id
-                if self.current_shipment
-                else None
-            ),
+        exclude_shipment_id = (
+            self.current_shipment.shipment_id
+            if self.current_shipment
+            else None
         )
+        finalized_counts = self._outbound_progress_cache.get(exclude_shipment_id)
+        if finalized_counts is None:
+            finalized_counts = self.repository.product_order_counts_for_day(
+                self.tab_name,
+                date.today(),
+                exclude_shipment_id=exclude_shipment_id,
+            )
+            self._outbound_progress_cache[exclude_shipment_id] = finalized_counts
         current_counts: dict[tuple[str, str, str], int] = {}
         if self.current_shipment:
             for scanned in self.current_shipment.products:
@@ -1121,6 +1285,7 @@ class ScanTab(QWidget):
         return True
 
     def _reload_saved_shipments(self) -> None:
+        self._outbound_progress_cache.clear()
         self.saved_shipments = self.repository.list_by_tab(self.tab_name)
 
     def _load_saved_shipment(self, row: int, _column: int) -> None:
@@ -1652,7 +1817,10 @@ class ScanTab(QWidget):
                 self._set_detail_subtitle("제품 바코드를 스캔하면 상세 정보가 표시됩니다.")
 
         self._refresh_product_table()
-        self._refresh_history_table()
+        if self._skip_history_refresh_once:
+            self._skip_history_refresh_once = False
+        else:
+            self._refresh_history_table()
         self._refresh_last_product()
         self._refresh_action_state()
         self.stats_changed.emit()
@@ -1667,17 +1835,21 @@ class ScanTab(QWidget):
             if self.current_shipment
             else []
         )
-        self.product_table.setRowCount(len(scanned_products))
+        self.product_table.setUpdatesEnabled(False)
+        try:
+            self.product_table.setRowCount(len(scanned_products))
 
-        for row, scanned in enumerate(scanned_products):
-            values = self.product_row_values(row, scanned)
-            center_columns = self.product_center_columns()
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
-                if column in center_columns:
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.product_table.setItem(row, column, item)
+            for row, scanned in enumerate(scanned_products):
+                values = self.product_row_values(row, scanned)
+                center_columns = self.product_center_columns()
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    item.setToolTip(value)
+                    if column in center_columns:
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    self.product_table.setItem(row, column, item)
+        finally:
+            self.product_table.setUpdatesEnabled(True)
 
         if scanned_products:
             self.product_table.scrollToBottom()
@@ -1730,95 +1902,100 @@ class ScanTab(QWidget):
         ]
         self.visible_outbound_rows = visible_rows
         self._updating_product_table = True
-        self.product_table.setRowCount(len(visible_rows))
-        active_remaining_total = sum(
-            0
-            if (
-                self._outbound_cancel_key(outbound_item)
-                in self.cancelled_outbound_notes
-                or self._outbound_cancel_key(outbound_item)
-                in self.confirmed_cancelled_outbound_notes
+        self.product_table.setUpdatesEnabled(False)
+        try:
+            self.product_table.setRowCount(len(visible_rows))
+            active_remaining_total = sum(
+                0
+                if (
+                    self._outbound_cancel_key(outbound_item)
+                    in self.cancelled_outbound_notes
+                    or self._outbound_cancel_key(outbound_item)
+                    in self.confirmed_cancelled_outbound_notes
+                )
+                else remaining
+                for outbound_item, remaining, _ in visible_rows
             )
-            else remaining
-            for outbound_item, remaining, _ in visible_rows
-        )
-        self.remaining_total_label.setText(f"{active_remaining_total:,}개")
-        self.scanned_total_label.setText(
-            f"{sum(scanned for _, _, scanned in visible_rows):,}개"
-        )
+            self.remaining_total_label.setText(f"{active_remaining_total:,}개")
+            self.scanned_total_label.setText(
+                f"{sum(scanned for _, _, scanned in visible_rows):,}개"
+            )
 
-        for row, (
-            outbound_item,
-            remaining_qty,
-            scanned_qty,
-        ) in enumerate(visible_rows):
-            product = outbound_item.product
-            cancel_key = self._outbound_cancel_key(outbound_item)
-            is_cancelled = cancel_key in self.cancelled_outbound_notes
-            is_cancel_confirmed = (
-                cancel_key in self.confirmed_cancelled_outbound_notes
-            )
-            display_remaining_qty = (
-                0 if is_cancelled or is_cancel_confirmed else remaining_qty
-            )
-            if is_cancel_confirmed:
-                status = "취소 확정"
-                status_color = QColor("#7A271A")
-            elif is_cancelled:
-                status = "취소"
-                status_color = QColor("#B42318")
-            elif scanned_qty == 0:
-                status = "대기"
-                status_color = QColor("#667085")
-            elif scanned_qty < remaining_qty:
-                status = "진행 중"
-                status_color = QColor("#B54708")
-            elif scanned_qty == remaining_qty:
-                status = "확정 대기"
-                status_color = QColor("#027A48")
-            else:
-                status = "초과"
-                status_color = QColor("#B42318")
-
-            values = self.outbound_row_values(
+            for row, (
                 outbound_item,
-                display_remaining_qty,
+                remaining_qty,
                 scanned_qty,
-                status,
-            )
-            if "순번" in self.OUTBOUND_HEADERS:
-                values[self.OUTBOUND_HEADERS.index("순번")] = str(row + 1)
-            status_column = (
-                self.OUTBOUND_HEADERS.index("상태")
-                if "상태" in self.OUTBOUND_HEADERS
-                else -1
-            )
-            scanned_column = self._outbound_scanned_column()
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if column == scanned_column:
-                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
-                    item.setToolTip("더블클릭해서 스캔 수량을 직접 수정할 수 있습니다.")
+            ) in enumerate(visible_rows):
+                cancel_key = self._outbound_cancel_key(outbound_item)
+                is_cancelled = cancel_key in self.cancelled_outbound_notes
+                is_cancel_confirmed = (
+                    cancel_key in self.confirmed_cancelled_outbound_notes
+                )
+                display_remaining_qty = (
+                    0 if is_cancelled or is_cancel_confirmed else remaining_qty
+                )
+                if is_cancel_confirmed:
+                    status = "취소 확정"
+                    status_color = QColor("#7A271A")
+                elif is_cancelled:
+                    status = "취소"
+                    status_color = QColor("#B42318")
+                elif scanned_qty == 0:
+                    status = "대기"
+                    status_color = QColor("#667085")
+                elif scanned_qty < remaining_qty:
+                    status = "진행 중"
+                    status_color = QColor("#B54708")
+                elif scanned_qty == remaining_qty:
+                    status = "확정 대기"
+                    status_color = QColor("#027A48")
                 else:
-                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                if column == status_column:
-                    item.setForeground(status_color)
-                if is_cancelled or is_cancel_confirmed:
-                    item.setBackground(
-                        QColor("#FEE4E2" if is_cancel_confirmed else "#FEF3F2")
-                    )
-                    note = (
-                        self.confirmed_cancelled_outbound_notes.get(cancel_key)
-                        if is_cancel_confirmed
-                        else self.cancelled_outbound_notes.get(cancel_key)
-                    )
-                    item.setToolTip(note or "")
-                elif remaining_qty > 0 and scanned_qty >= remaining_qty:
-                    item.setBackground(QColor("#ECFDF3"))
-                self.product_table.setItem(row, column, item)
-        self._updating_product_table = False
+                    status = "초과"
+                    status_color = QColor("#B42318")
+
+                values = self.outbound_row_values(
+                    outbound_item,
+                    display_remaining_qty,
+                    scanned_qty,
+                    status,
+                )
+                if "순번" in self.OUTBOUND_HEADERS:
+                    values[self.OUTBOUND_HEADERS.index("순번")] = str(row + 1)
+                status_column = (
+                    self.OUTBOUND_HEADERS.index("상태")
+                    if "상태" in self.OUTBOUND_HEADERS
+                    else -1
+                )
+                scanned_column = self._outbound_scanned_column()
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    item.setToolTip(value)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    if column == scanned_column:
+                        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+                        item.setToolTip(
+                            "더블클릭해서 스캔 수량을 직접 수정할 수 있습니다."
+                        )
+                    else:
+                        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    if column == status_column:
+                        item.setForeground(status_color)
+                    if is_cancelled or is_cancel_confirmed:
+                        item.setBackground(
+                            QColor("#FEE4E2" if is_cancel_confirmed else "#FEF3F2")
+                        )
+                        note = (
+                            self.confirmed_cancelled_outbound_notes.get(cancel_key)
+                            if is_cancel_confirmed
+                            else self.cancelled_outbound_notes.get(cancel_key)
+                        )
+                        item.setToolTip(note or "")
+                    elif remaining_qty > 0 and scanned_qty >= remaining_qty:
+                        item.setBackground(QColor("#ECFDF3"))
+                    self.product_table.setItem(row, column, item)
+        finally:
+            self.product_table.setUpdatesEnabled(True)
+            self._updating_product_table = False
         self.adjust_outbound_columns()
 
     def _focus_outbound_row(self, match_key: tuple[str, str, str]) -> None:

@@ -29,6 +29,11 @@ KASHION_OUTBOUND_URL = (
     "2PACX-1vTU9VO_90AH04WGk0CpddbLa5JHYZg4kiiG0UaHWMaGw82-hVcf5s-XcJtSGeErqMJYP22uy5jqdQ7a/"
     "pub?gid=429670088&single=true&output=csv"
 )
+BUYMA_OUTBOUND_URL = (
+    "https://docs.google.com/spreadsheets/d/e/"
+    "2PACX-1vTZBOxAyzArARCW9RzCuiPwO2he7rx99JhEaD7l91mhY6ZiZ_urK_Z2DJo9gD53KybDwcdwYPVY-_ro/"
+    "pub?gid=0&single=true&output=csv"
+)
 B_OUTBOUND_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
     "2PACX-1vSfBvby00YLSVYN-dPya7lNeGxtvDHfDDFiW0FwrhW3dHpIIYvupt2yW-t-QNZQhlRjJ98dHIWdNaMC/"

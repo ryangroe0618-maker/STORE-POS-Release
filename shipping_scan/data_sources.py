@@ -83,6 +83,7 @@ def parse_product_index(csv_text: str) -> dict[str, ProductInfo]:
         if len(row) < 7:
             continue
 
+        code = clean_text(row[0]) if row else ""
         barcode, item_no, name, color, size, price = row[1:7]
         barcode = normalize_barcode(barcode)
         if not barcode or barcode in index:
@@ -95,6 +96,7 @@ def parse_product_index(csv_text: str) -> dict[str, ProductInfo]:
             color=clean_text(color),
             size=clean_text(size),
             price=parse_price(price),
+            code=code,
         )
 
     if not index:
@@ -279,7 +281,74 @@ def parse_kashion_outbound(
             row[9],
             row[10],
         )
-        if not matches_target_date(sheet_date, target_date, target_store):
+        if parse_sheet_date(sheet_date, target_date) != target_date:
+            continue
+        if not matches_target_store(store, target_store):
+            continue
+
+        item_no = clean_text(item_no)
+        size = clean_text(size)
+        quantity = parse_quantity(quantity)
+        if not item_no or not size or quantity <= 0:
+            continue
+        product = product_lookup.get(
+            (
+                normalize_match_text(item_no),
+                normalize_match_text(size),
+            )
+        )
+        items.append(
+            OutboundItem(
+                item_no=item_no,
+                eu_size="",
+                size=size,
+                planned_qty=quantity,
+                product=product,
+                source_date=clean_text(sheet_date),
+                order_number=clean_text(order_number),
+                store=outbound_store_code(store, target_store),
+            )
+        )
+
+    return sorted(
+        items,
+        key=lambda item: (
+            clean_text(item.source_date),
+            clean_text(item.order_number),
+            normalize_match_text(item.item_no),
+            normalize_match_text(item.size),
+        ),
+    )
+
+
+def parse_buyma_outbound(
+    csv_text: str,
+    product_index: dict[str, ProductInfo],
+    target_date: date | None = None,
+    target_store: str = "스퀘어원",
+) -> list[OutboundItem]:
+    target_date = target_date or date.today()
+    product_lookup = build_product_variant_lookup(product_index)
+    items = []
+
+    for row_number, row in enumerate(csv.reader(StringIO(csv_text))):
+        if row_number == 0 or len(row) < 11:
+            continue
+
+        (
+            sheet_date,
+            _original_date,
+            _platform,
+            order_number,
+            _last_four,
+            _brand,
+            _code,
+            item_no,
+            size,
+            quantity,
+            store,
+        ) = row[:11]
+        if parse_sheet_date(sheet_date, target_date) != target_date:
             continue
         if not matches_target_store(store, target_store):
             continue

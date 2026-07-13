@@ -40,10 +40,13 @@ class PScanTab(ScanTab):
             self,
             "product_table",
         ):
-            self.adjust_outbound_columns()
+            self.adjust_outbound_columns(force=True)
 
-    def adjust_outbound_columns(self):
+    def adjust_outbound_columns(self, force=False):
+        if not force and not self._outbound_columns_need_fit:
+            return
         self._fit_simple_outbound_columns()
+        self._outbound_columns_need_fit = False
 
     def _fit_simple_outbound_columns(self):
         self._fit_outbound_columns()

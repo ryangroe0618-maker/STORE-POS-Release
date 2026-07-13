@@ -51,6 +51,15 @@ def runtime_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def current_app_version() -> str:
+    version_file = data_root() / ".grow_erp_version"
+    try:
+        version = version_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return "버전 확인 중"
+    return version or "버전 확인 중"
+
+
 class ShippingScanWindow(QMainWindow):
     def __init__(
         self,
@@ -106,7 +115,10 @@ class ShippingScanWindow(QMainWindow):
         title_box.setSpacing(3)
         title = QLabel("출고 스캔")
         title.setObjectName("pageTitle")
+        version_label = QLabel(f"현재 버전 {current_app_version()}")
+        version_label.setObjectName("pageSubtitle")
         title_box.addWidget(title)
+        title_box.addWidget(version_label)
 
         self.clock_label = QLabel()
         self.clock_label.setObjectName("clockBadge")
@@ -231,10 +243,10 @@ class ShippingScanWindow(QMainWindow):
     def _open_squareone_pos(self) -> None:
         if self.open_pos_callback is not None:
             self.open_pos_callback()
-            self.statusBar().showMessage("스퀘어원 POS로 전환했습니다.", 5000)
+            self.statusBar().showMessage("POS로 전환했습니다.", 5000)
             return
 
-        pos_script = self.app_dir / "스퀘어원 행사 pos" / "스퀘어원 행사 pos.py"
+        pos_script = self.app_dir / "pos" / "pos.py"
         if not pos_script.exists():
             QMessageBox.warning(
                 self,
@@ -249,7 +261,7 @@ class ShippingScanWindow(QMainWindow):
             != QProcess.ProcessState.NotRunning
         ):
             self._activate_squareone_pos_process()
-            self.statusBar().showMessage("실행 중인 스퀘어원 POS로 전환했습니다.", 5000)
+            self.statusBar().showMessage("실행 중인 POS로 전환했습니다.", 5000)
             return
 
         self.squareone_pos_process = QProcess(self)
@@ -262,16 +274,16 @@ class ShippingScanWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "POS 실행 실패",
-                "스퀘어원 행사 POS를 실행하지 못했습니다.",
+                "POS를 실행하지 못했습니다.",
             )
             self.squareone_pos_process = None
             return
 
-        self.statusBar().showMessage("스퀘어원 행사 POS를 실행했습니다.", 5000)
+        self.statusBar().showMessage("POS를 실행했습니다.", 5000)
 
     def _open_shipment_history_window(self) -> None:
         try:
-            pos_dir = self.app_dir / "스퀘어원 행사 pos"
+            pos_dir = self.app_dir / "pos"
             if str(pos_dir) not in sys.path:
                 sys.path.insert(0, str(pos_dir))
             from pos_history_windows import ShipmentHistoryWindow
@@ -615,9 +627,13 @@ class ShippingScanWindow(QMainWindow):
                 alternate-background-color: #F9FAFB;
                 border: 1px solid #E4E7EC;
                 border-radius: 14px;
+                outline: 0;
                 gridline-color: #EAECF0;
                 selection-background-color: #EAF2FF;
                 selection-color: #101828;
+            }
+            QTableView {
+                outline: 0;
             }
             QTableWidget::item {
                 padding: 9px;
@@ -629,6 +645,11 @@ class ShippingScanWindow(QMainWindow):
                 border: none;
             }
             QTableWidget::item:focus {
+                outline: none;
+                border: none;
+            }
+            QTableView::item:focus {
+                outline: none;
                 border: none;
             }
             QHeaderView::section {
