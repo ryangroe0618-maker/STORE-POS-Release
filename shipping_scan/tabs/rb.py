@@ -116,6 +116,25 @@ class RBScanTab(ScanTab):
     def _order_scanned_count(self, order_number):
         return len(self._order_scanned_products(order_number))
 
+    def _next_outbound_item_for_product(self, product):
+        """현재 스캔 중인 주문 안에서만 같은 품번·사이즈를 찾는다."""
+        product_key = self._outbound_product_key(product.item_no, product.size)
+        order_key = normalize_match_text(self.current_order_number)
+        finalized_counts, current_counts = self._outbound_progress_counts()
+        for outbound_item in self.outbound_item_map.get(product_key, []):
+            if normalize_match_text(outbound_item.order_number) != order_key:
+                continue
+            if self._outbound_cancel_key(outbound_item) in self.cancelled_outbound_notes:
+                continue
+            match_key = self._outbound_match_key(outbound_item)
+            finalized_qty = finalized_counts.get(match_key, 0)
+            scanned_qty = current_counts.get(match_key, 0)
+            if finalized_qty < outbound_item.planned_qty and scanned_qty < (
+                outbound_item.planned_qty - finalized_qty
+            ):
+                return outbound_item
+        return None
+
     def _order_remaining_counts(self, order_number):
         normalized_order = normalize_match_text(order_number)
         planned_counts = defaultdict(int)
